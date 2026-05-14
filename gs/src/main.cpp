@@ -643,7 +643,8 @@ static void comms_thread_proc()
         if (s_test_latency_gpio_value == 0 && Clock::now() - s_test_latency_gpio_last_tp >= std::chrono::milliseconds(200))
         {
             s_test_latency_gpio_value = 1;
-            gpioWrite(17, s_test_latency_gpio_value);
+			
+            // gpioWrite(17, s_test_latency_gpio_value);
             s_test_latency_gpio_last_tp = Clock::now();
 #   ifdef TEST_DISPLAY_LATENCY
             s_decoder.inject_test_data(s_test_latency_gpio_value);
@@ -652,7 +653,7 @@ static void comms_thread_proc()
         if (s_test_latency_gpio_value != 0 && Clock::now() - s_test_latency_gpio_last_tp >= std::chrono::milliseconds(50))
         {
             s_test_latency_gpio_value = 0;
-            gpioWrite(17, s_test_latency_gpio_value);
+            // gpioWrite(17, s_test_latency_gpio_value);
             s_test_latency_gpio_last_tp = Clock::now();
 #   ifdef TEST_DISPLAY_LATENCY
             s_decoder.inject_test_data(s_test_latency_gpio_value);
@@ -3026,7 +3027,7 @@ int main(int argc, const char* argv[])
         return -1;
 
 #ifdef TEST_LATENCY
-    gpioSetMode(17, PI_OUTPUT);
+    // gpioSetMode(17, PI_OUTPUT);
 #endif
 
     if (!s_comms.init(rx_descriptor, tx_descriptor))
@@ -3039,13 +3040,13 @@ int main(int argc, const char* argv[])
     s_isDual = rx_descriptor.interfaces.size() > 1;
 
     s_comms.setChannel( s_groundstation_config.wifi_channel );
-    s_comms.setTxPower( s_groundstation_config.txPower );
+    // s_comms.setTxPower( s_groundstation_config.txPower );
 
-    gpio_buttons_start();
+    // gpio_buttons_start();
 
     int result = run((char **)argv);
 
-    gpio_buttons_stop();
+    // gpio_buttons_stop();
 
     s_hal->shutdown();
 
