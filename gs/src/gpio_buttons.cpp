@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <gpiod.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
@@ -163,6 +164,9 @@ static std::thread polling_thread;
 static int npins = 0;
 static int pins[MAX_PINS];
 
+static const char *const chip_path = "/dev/gpiochip0";
+
+
 /*======================================================================
   dbglog
   Write debug logging to stderr, if debug==TRUE
@@ -211,19 +215,94 @@ static void write_to_file(const char *file, const char *text)
   }
 }
 
+
+
+/* Request a line as input. */
+static struct gpiod_line_request *request_input_line(const char *chip_path,
+						     unsigned int offset,
+						     const char *consumer)
+{
+	struct gpiod_request_config *req_cfg = NULL;
+	struct gpiod_line_request *request = NULL;
+	struct gpiod_line_settings *settings;
+	struct gpiod_line_config *line_cfg;
+	struct gpiod_chip *chip;
+	int ret;
+
+	chip = gpiod_chip_open(chip_path);
+	if (!chip)
+		return NULL;
+
+	settings = gpiod_line_settings_new();
+	if (!settings)
+		goto close_chip;
+
+	gpiod_line_settings_set_direction(settings, GPIOD_LINE_DIRECTION_INPUT);
+
+	line_cfg = gpiod_line_config_new();
+	if (!line_cfg)
+		goto free_settings;
+
+	ret = gpiod_line_config_add_line_settings(line_cfg, &offset, 1,
+						  settings);
+	if (ret)
+		goto free_line_config;
+
+	if (consumer) {
+		req_cfg = gpiod_request_config_new();
+		if (!req_cfg)
+			goto free_line_config;
+
+		gpiod_request_config_set_consumer(req_cfg, consumer);
+	}
+
+	request = gpiod_chip_request_lines(chip, req_cfg, line_cfg);
+
+	gpiod_request_config_free(req_cfg);
+
+free_line_config:
+	gpiod_line_config_free(line_cfg);
+
+free_settings:
+	gpiod_line_settings_free(settings);
+
+close_chip:
+	gpiod_chip_close(chip);
+
+	return request;
+}
+
+static enum gpiod_line_value toggle_line_value(enum gpiod_line_value value)
+{
+	return (value == GPIOD_LINE_VALUE_ACTIVE) ? GPIOD_LINE_VALUE_INACTIVE :
+						    GPIOD_LINE_VALUE_ACTIVE;
+}
+
+static const char * value_str(enum gpiod_line_value value)
+{
+	if (value == GPIOD_LINE_VALUE_ACTIVE)
+		return "Active";
+	else if (value == GPIOD_LINE_VALUE_INACTIVE) {
+		return "Inactive";
+	} else {
+		return "Unknown";
+	}
+}
+
 /*======================================================================
   unexport_pins
   Tidy up GPIO by 'unexporting' any pins that were exported earlier
 ======================================================================*/
 static void unexport_pins(int *pins, int npins)
 {
-  for (int i = 0; i < npins; i++)
-  {
-    int pin = pins[i];
-    char s[50];
-    snprintf(s, sizeof(s), "%d", pin);
-    write_to_file("/sys/class/gpio/unexport", s);
-  }
+  return;
+  // for (int i = 0; i < npins; i++)
+  // {
+  //   int pin = pins[i];
+  //   char s[50];
+  //   snprintf(s, sizeof(s), "%d", pin);
+  //   write_to_file("/sys/class/gpio/unexport", s);
+  // }
 }
 
 /*======================================================================
@@ -233,18 +312,30 @@ static void unexport_pins(int *pins, int npins)
 ======================================================================*/
 static void export_pins(int *pins, int npins)
 {
-  int i;
-  for (i = 0; i < npins; i++)
-  {
-    int pin = pins[i];
-    char s[50];
-    snprintf(s, sizeof(s), "%d", pin);
-    write_to_file("/sys/class/gpio/export", s);
-    snprintf(s, sizeof(s), "/sys/class/gpio/gpio%d/direction", pin);
-    write_to_file(s, "in");
-    snprintf(s, sizeof(s), "/sys/class/gpio/gpio%d/edge", pin);
-    write_to_file(s, "both");
+  struct gpiod_chip_info *chipinfo;
+  struct gpiod_chip *chip;
+  struct gpiod_line_info *lineinfo;
+  
+  chip = gpiod_chip_open(chip_path);
+  if (!chip) {
+    fprintf(stderr, "Can't open GPIO chip %s: %s\n", chip_path, strerror(errno));
+    return;
   }
+  chipinfo = gpiod_chip_get_info(chip);
+  
+  // int i;
+  // for (i = 0; i < npins; i++)
+  // {
+  //   int pin = pins[i];
+  //   char s[50];
+  //   snprintf(s, sizeof(s), "%d", pin);
+  //   write_to_file("/sys/class/gpio/export", s);
+  //   snprintf(s, sizeof(s), "/sys/class/gpio/gpio%d/direction", pin);
+  //   write_to_file(s, "in");
+  //   snprintf(s, sizeof(s), "/sys/class/gpio/gpio%d/edge", pin);
+  //   write_to_file(s, "both");
+  // }
+  return;
 }
 
 /*======================================================================
@@ -302,7 +393,7 @@ static int open_uinput(void)
         export_sequence(m->keys_double);
         p++;
         m = &map[p];
-      };
+      }
     };
 
     export_mapping(mappings);
@@ -546,7 +637,19 @@ void gpio_buttons_start()
     m = &mappings[pin];
   }
 
-  export_pins(pins, npins);
+  // set lines as inputs...
+  for (int i = 0; i < npins; i++)
+  {
+    struct gpiod_line_request *request = request_input_line(chip_path, pins[i], "gpio_buttons");
+    if (!request)
+    {
+      fprintf(stderr, "Can't request GPIO line %d\n", pins[i]);
+      exit(-1);
+    }
+    request.close_chip();
+  }
+
+  // export_pins(pins, npins);
 
   std::signal(SIGQUIT, quit_signal);
   std::signal(SIGTERM, quit_signal);
@@ -578,20 +681,28 @@ void gpio_buttons_start()
 void gpio_buttons_stop()
 {
   quit = TRUE;
-  if (polling_thread.joinable())
-  {
-    polling_thread.join();
-  }
-  dbglog("GPIO Cleaning up\n");
-  for (int i = 0; i < npins; i++)
-  {
-    if (fdset_base[i].fd >= 0)
-    {
-      close(fdset_base[i].fd);
-      fdset_base[i].fd = -1;
-    }
-  }
-  unexport_pins(pins, npins);
+  gpiod_line_request *request;
+  enum gpiod_line_value value;
+  request = request_input_line(chip_path, 17, "gpio_buttons_stop");
+  int ret;
+
+  request = request_input_line(chip_path, 17, "gpio_buttons_stop");
+  request.close_chip();
+
+  // if (polling_thread.joinable())
+  // {
+  //   polling_thread.join();
+  // }
+  // dbglog("GPIO Cleaning up\n");
+  // for (int i = 0; i < npins; i++)
+  // {
+  //   if (fdset_base[i].fd >= 0)
+  //   {
+  //     close(fdset_base[i].fd);
+  //     fdset_base[i].fd = -1;
+  //   }
+  // }
+  // unexport_pins(pins, npins);
   if (uinput_fd >= 0)
   {
     close_uinput(uinput_fd);

@@ -17,11 +17,11 @@ if [ -f "$COMPATIBLE_FILE" ]; then
     fi
 fi
 
-# Assign values to QABUTTON1, QABUTTON2, and HOME_DIRECTORY based on IS_RADXA
+ Assign values to QABUTTON1, QABUTTON2, and HOME_DIRECTORY based on IS_RADXA
 if $IS_RADXA; then
     HOME_DIRECTORY="/home/radxa/"
 else
-    HOME_DIRECTORY="/home/pi/"
+    HOME_DIRECTORY="/home/stjohn"
 fi
 
 # Output the results
@@ -39,7 +39,8 @@ is_desktop_running() {
 cd ~
 cd ${HOME_DIRECTORY}
 
-cd esp32-cam-fpv
+cd git
+cd hx-esp32-cam-fpv
 cd gs
 sudo airmon-ng check kill
 
